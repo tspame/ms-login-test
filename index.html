@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<title>Microsoft Login Example</title>
+<script src="https://alcdn.msauth.net/browser/2.38.3/js/msal-browser.min.js"></script>
+<style>
+  body { font-family: 'Segoe UI', sans-serif; max-width: 480px; margin: 60px auto; text-align: center; }
+  button { background: #2f2f2f; color: #fff; border: none; padding: 10px 20px; border-radius: 4px; cursor: pointer; font-size: 15px; }
+  button:hover { background: #444; }
+  #userInfo { margin-top: 24px; text-align: left; background: #f5f5f5; padding: 16px; border-radius: 6px; display: none; }
+</style>
+</head>
+<body>
+
+  <h2>เข้าสู่ระบบด้วยบัญชีองค์กร (Microsoft)</h2>
+  <button id="loginBtn">Sign in with Microsoft</button>
+  <button id="logoutBtn" style="display:none; margin-left:8px;">Sign out</button>
+
+  <div id="userInfo"></div>
+
+  <script>
+    // ====== ตั้งค่าตรงนี้ ======
+    // ใช้ "common" เพราะยังไม่แน่ใจว่า 2 โดเมนอยู่ tenant เดียวกันหรือไม่
+    // (ถ้าภายหลังทราบว่าอยู่ tenant เดียวกัน ให้เปลี่ยนเป็น
+    //  "https://login.microsoftonline.com/YOUR_TENANT_ID" แทน จะปลอดภัยและเร็วกว่า)
+    const msalConfig = {
+      auth: {
+        clientId: "YOUR_APPLICATION_CLIENT_ID",       // จาก App registration (Application ID)
+        authority: "https://login.microsoftonline.com/common",
+        redirectUri: window.location.origin            // ต้องตรงกับที่ตั้งไว้ใน Azure Portal
+      },
+      cache: {
+        cacheLocation: "sessionStorage", // หรือ "localStorage" ถ้าอยากให้จำ session ข้าม tab
+        storeAuthStateInCookie: false
+      }
+    };
+
+    // โดเมนที่อนุญาตให้ล็อกอินได้ (ตรวจจากส่วนหลัง @ ของอีเมล)
+    const ALLOWED_DOMAINS = ["truecorp.co.th", "ww.co.th"];
+
+    const loginRequest = {
+      scopes: ["User.Read"]
+    };
+
+    const msalInstance = new msal.PublicClientApplication(msalConfig);
+
+    const loginBtn = document.getElementById("loginBtn");
+    const logoutBtn = document.getElementById("logoutBtn");
+    const userInfoDiv = document.getElementById("userInfo");
+
+    // จัดการ redirect callback (กรณีใช้ loginRedirect)
+    msalInstance.handleRedirectPromise().then(handleResponse).catch(err => {
+      console.error(err);
+    });
+
+    function handleResponse(response) {
+      let account = msalInstance.getActiveAccount();
+      if (!account) {
+        const accounts = msalInstance.getAllAccounts();
+        if (accounts.length > 0) {
+          msalInstance.setActiveAccount(accounts[0]);
+          account = accounts[0];
+        }
+      }
+      if (account) {
+        if (!isAllowedDomain(account.username)) {
+          rejectAccount(account);
+          return;
+        }
+        showUser(account);
+      }
+    }
+
+    loginBtn.addEventListener("click", () => {
+      // ใช้ popup (แนะนำสำหรับ SPA ทั่วไป) หรือจะสลับเป็น loginRedirect() ก็ได้
+      msalInstance.loginPopup(loginRequest)
+        .then(response => {
+          if (!isAllowedDomain(response.account.username)) {
+            rejectAccount(response.account);
+            return;
+          }
+          msalInstance.setActiveAccount(response.account);
+          showUser(response.account);
+        })
+        .catch(err => console.error(err));
+    });
+
+    logoutBtn.addEventListener("click", () => {
+      doLogout();
+    });
+
+    // ---- ตรวจสอบโดเมนอีเมลผู้ใช้ ----
+    function isAllowedDomain(username) {
+      if (!username || !username.includes("@")) return false;
+      const domain = username.split("@")[1].toLowerCase();
+      return ALLOWED_DOMAINS.includes(domain);
+    }
+
+    // ปฏิเสธและบังคับ logout ทันทีถ้าโดเมนไม่อยู่ในลิสต์ที่อนุญาต
+    function rejectAccount(account) {
+      alert("บัญชีนี้ไม่ได้รับอนุญาตให้เข้าใช้งาน (อนุญาตเฉพาะบัญชีองค์กร truecorp.co.th และ ww.co.th)");
+      msalInstance.setActiveAccount(account);
+      doLogout();
+    }
+
+    function doLogout() {
+      msalInstance.logoutPopup();
+      userInfoDiv.style.display = "none";
+      loginBtn.style.display = "inline-block";
+      logoutBtn.style.display = "none";
+    }
+
+    function showUser(account) {
+      loginBtn.style.display = "none";
+      logoutBtn.style.display = "inline-block";
+      userInfoDiv.style.display = "block";
+      userInfoDiv.innerHTML = `
+        <strong>ชื่อ:</strong> ${account.name}<br>
+        <strong>อีเมล/username:</strong> ${account.username}<br>
+        <strong>Tenant:</strong> ${account.tenantId}
+      `;
+    }
+  </script>
+
+</body>
+</html>
